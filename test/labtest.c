@@ -1,8 +1,8 @@
-#include <stdio.h>
+﻿#include <stdio.h>
 #include <math.h>
 #include "../source/labengine.h"
 
-/* Every demo returns LAB_FALSE when the user pressed Escape. */
+/* Каждая демонстрация возвращает LAB_FALSE, если пользователь нажал Escape. */
 
 static labbool_t WaitNext(void)
 {
@@ -96,7 +96,7 @@ static labbool_t RunShapes(void)
   LabDrawEllipse(w / 2, h / 2, w / 3, h / 6);
   LabSetColor(LABCOLOR_WHITE);
   LabDrawPoint(w / 2, h / 2);
-  /* partially off-screen primitives must be clipped */
+  /* фигуры, частично выходящие за окно, должны обрезаться */
   LabSetColor(LABCOLOR_MAGENTA);
   LabDrawCircle(0, 0, 100);
   LabDrawLine(-100, h / 2, w + 100, h / 2 + 20);

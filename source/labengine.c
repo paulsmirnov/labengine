@@ -1,23 +1,24 @@
-/*
- * LabEngine implementation.
+﻿/*
+ * Реализация LabEngine.
  *
- * The file is split into two layers:
+ * Файл состоит из двух частей:
  *
- *   1. Portable core (most of the file). Owns an off-screen 32-bit frame buffer
- *      (0x00RRGGBB per pixel), rasterizes all primitives itself, keeps the
- *      keyboard queue and implements every public Lab*() function. It has no
- *      knowledge of the operating system.
+ *   1. Переносимое ядро (большая часть файла). Хранит буфер кадра в памяти
+ *      (32 бита на точку, 0x00RRGGBB), само рисует все фигуры, ведёт очередь
+ *      нажатий клавиш и реализует все публичные функции Lab*(). Ничего не знает
+ *      об операционной системе.
  *
- *   2. Platform layer (small, at the end). Only creates a window, shows the
- *      frame buffer in it, pumps OS events and reports key presses back to the
- *      core through _labInputKeyPush(). Implemented for Win32 (GDI) and macOS
- *      (Cocoa, written in plain C through the Objective-C runtime so that this
- *      file compiles as ordinary C everywhere).
+ *   2. Платформенный слой (небольшой, в конце файла). Только создаёт окно,
+ *      показывает в нём буфер кадра, обрабатывает события ОС и передаёт нажатия
+ *      клавиш в ядро через _labInputKeyPush(). Есть версии для Win32 (GDI) и
+ *      macOS (Cocoa; написана на чистом C через Objective-C runtime, поэтому
+ *      файл везде компилируется как обычный C).
  *
- * Threading model: everything runs on the caller's thread. OS events are
- * processed inside LabDrawFlush(), LabInputKey(), LabInputKeyReady() and
- * LabDelay(). This is the only model that works on macOS (AppKit must run on the
- * main thread) and it is used on Windows too so that behaviour is identical.
+ * Модель потоков: всё выполняется в потоке вызывающей программы. События ОС
+ * обрабатываются внутри LabDrawFlush(), LabInputKey(), LabInputKeyReady() и
+ * LabDelay(). Только такая модель работает на macOS (AppKit должен работать в
+ * главном потоке), и на Windows она используется так же, чтобы поведение
+ * совпадало.
  */
 
 #if defined(_WIN32) && !defined(_CRT_SECURE_NO_WARNINGS)
@@ -48,43 +49,43 @@
 #define LABASSERT(e)      assert(e)
 #define LABASSERT_INIT()  LABASSERT("LabInit() should be called first!" && s_lab.init)
 
-#define LAB_KEY_QUEUE_SIZE 32 /* capacity of the keyboard queue is (size - 1) */
+#define LAB_KEY_QUEUE_SIZE 32 /* вместимость очереди клавиш — (размер - 1) */
 
-/* LabInputKeyReady() is often called in tight loops, while asking the OS for
- * events costs microseconds. It pumps events at most once per this many
- * milliseconds (LabDrawFlush(), LabDelay() and LabInputKey() always pump). */
+/* LabInputKeyReady() часто вызывают в плотном цикле, а опрос событий ОС стоит
+ * микросекунды. Поэтому она опрашивает ОС не чаще одного раза за указанное число
+ * миллисекунд (LabDrawFlush(), LabDelay() и LabInputKey() опрашивают всегда). */
 #define LAB_PUMP_INTERVAL_MS 1
 
-typedef unsigned int labpixel_t; /* 0x00RRGGBB, 32 bits on every supported target */
+typedef unsigned int labpixel_t; /* 0x00RRGGBB, 32 бита на всех поддерживаемых платформах */
 
 #define LAB_RGB(r, g, b) ((labpixel_t)((((r) & 0xFF) << 16) | (((g) & 0xFF) << 8) | ((b) & 0xFF)))
 
 /* ////////////////////////////////////////////////////////////////////////////////////////////////
- *   Core state
+ *   Состояние ядра
  * //////////////////////////////////////////////////////////////////////////////////////////////// */
 
 typedef struct labkeyqueue_t
 {
-  int start;                   /* index of first element */
-  int end;                     /* index next to the last element */
-  int key[LAB_KEY_QUEUE_SIZE]; /* circular buffer */
+  int start;                   /* индекс первого элемента */
+  int end;                     /* индекс за последним элементом */
+  int key[LAB_KEY_QUEUE_SIZE]; /* кольцевой буфер */
 } labkeyqueue_t;
 
 typedef struct labstate_t
 {
-  labbool_t init;          /* LabInit() succeeded and LabTerm() was not called yet */
+  labbool_t init;          /* LabInit() прошёл успешно, а LabTerm() ещё не вызывался */
 
-  int width;               /* frame buffer width in pixels */
-  int height;              /* frame buffer height in pixels */
-  int scale;               /* integer zoom factor of the window */
+  int width;               /* ширина буфера кадра в точках */
+  int height;              /* высота буфера кадра в точках */
+  int scale;               /* целый коэффициент увеличения окна */
 
-  labpixel_t* pixels;      /* frame buffer, width * height, top-down rows */
+  labpixel_t* pixels;      /* буфер кадра width * height, строки сверху вниз */
 
-  labcolor_t penColor;     /* current palette color or LABCOLOR_NA */
-  labpixel_t penPixel;     /* current color as a pixel value */
+  labcolor_t penColor;     /* текущий цвет палитры или LABCOLOR_NA */
+  labpixel_t penPixel;     /* текущий цвет в виде значения точки */
 
-  labkeyqueue_t keys;      /* pending key presses */
-  unsigned long lastPump;  /* _labPlatformTicks() of the last non-waiting event pump */
+  labkeyqueue_t keys;      /* необработанные нажатия клавиш */
+  unsigned long lastPump;  /* время (_labPlatformTicks()) последнего опроса событий без ожидания */
 } labstate_t;
 
 static labstate_t s_lab;
@@ -109,25 +110,25 @@ static const labpixel_t s_palette[LABCOLOR_COUNT] = {
 };
 
 /* ////////////////////////////////////////////////////////////////////////////////////////////////
- *   Platform interface (implemented at the end of the file)
+ *   Интерфейс платформенного слоя (реализован в конце файла)
  * //////////////////////////////////////////////////////////////////////////////////////////////// */
 
-/* Create the window of size (width * scale) x (height * scale) and show it. */
+/* Создать окно размером (width * scale) x (height * scale) и показать его. */
 static labbool_t _labPlatformInit(void);
-/* Destroy the window and release all OS resources. */
+/* Уничтожить окно и освободить все ресурсы ОС. */
 static void _labPlatformTerm(void);
-/* Copy the whole frame buffer to the window right now. */
+/* Немедленно вывести в окно весь буфер кадра. */
 static void _labPlatformPresent(void);
-/* Process pending OS events. timeoutMs < 0: block until at least one event
- * arrives, 0: do not wait, > 0: wait at most that many milliseconds. */
+/* Обработать накопившиеся события ОС. timeoutMs < 0: ждать хотя бы одного
+ * события, 0: не ждать, > 0: ждать не дольше указанного числа миллисекунд. */
 static void _labPlatformPumpEvents(int timeoutMs);
-/* Monotonic time in milliseconds. */
+/* Монотонное время в миллисекундах. */
 static unsigned long _labPlatformTicks(void);
-/* Audible signal (keyboard queue overflow). */
+/* Звуковой сигнал (переполнение очереди клавиш). */
 static void _labPlatformBeep(void);
 
 /* ////////////////////////////////////////////////////////////////////////////////////////////////
- *   Keyboard queue
+ *   Очередь клавиш
  * //////////////////////////////////////////////////////////////////////////////////////////////// */
 
 static labbool_t _labInputQueueEmpty(void)
@@ -140,7 +141,7 @@ static labbool_t _labInputQueueFull(void)
   return ((s_lab.keys.end + 1) % LAB_KEY_QUEUE_SIZE == s_lab.keys.start) ? LAB_TRUE : LAB_FALSE;
 }
 
-/* Called by the platform layer. Returns LAB_FALSE when the queue is full. */
+/* Вызывается платформенным слоем. Возвращает LAB_FALSE, если очередь заполнена. */
 static labbool_t _labInputKeyPush(int code)
 {
   if (_labInputQueueFull())
@@ -164,7 +165,7 @@ static int _labInputKeyPop(void)
 }
 
 /* ////////////////////////////////////////////////////////////////////////////////////////////////
- *   Rasterizer
+ *   Растеризация (рисование фигур)
  * //////////////////////////////////////////////////////////////////////////////////////////////// */
 
 static LAB_INLINE void _labPutPixel(int x, int y)
@@ -173,7 +174,7 @@ static LAB_INLINE void _labPutPixel(int x, int y)
     s_lab.pixels[y * s_lab.width + x] = s_lab.penPixel;
 }
 
-/* Horizontal span [x1, x2] inclusive, clipped. */
+/* Горизонтальный отрезок [x1, x2] включительно, с отсечением. */
 static void _labHLine(int x1, int x2, int y, labpixel_t color)
 {
   labpixel_t* p;
@@ -188,7 +189,7 @@ static void _labHLine(int x1, int x2, int y, labpixel_t color)
     p[x1] = color;
 }
 
-/* Vertical span [y1, y2] inclusive, clipped. */
+/* Вертикальный отрезок [y1, y2] включительно, с отсечением. */
 static void _labVLine(int x, int y1, int y2, labpixel_t color)
 {
   labpixel_t* p;
@@ -203,7 +204,7 @@ static void _labVLine(int x, int y1, int y2, labpixel_t color)
     p[y1 * s_lab.width] = color;
 }
 
-/* floor(a / b) and ceil(a / b) for b > 0 (C division truncates toward zero). */
+/* floor(a / b) и ceil(a / b) при b > 0 (деление в C округляет к нулю). */
 static LAB_INLINE long long _labFloorDiv(long long a, long long b)
 {
   return a >= 0 ? a / b : -((-a + b - 1) / b);
@@ -214,18 +215,19 @@ static LAB_INLINE long long _labCeilDiv(long long a, long long b)
   return -_labFloorDiv(-a, b);
 }
 
-/* Bresenham line; like GDI LineTo() the end point is not drawn. Requires
- * x1 != x2 and y1 != y2 (axis-parallel lines go to _labHLine/_labVLine).
+/* Линия по алгоритму Брезенхэма; как и в GDI LineTo(), конечная точка не
+ * рисуется. Требует x1 != x2 и y1 != y2 (линии, параллельные осям, рисуют
+ * _labHLine/_labVLine).
  *
- * The classic integer algorithm (err = dx - |dy|, e2 = 2 * err, step x when
- * e2 >= -|dy|, step y when e2 <= dx) always steps along the major axis, and
- * after n major steps it has made exactly
+ * Классический целочисленный алгоритм (err = dx - |dy|, e2 = 2 * err, шаг по x
+ * при e2 >= -|dy|, шаг по y при e2 <= dx) всегда шагает по главной оси, и после
+ * n шагов по ней делает ровно
  *
  *   m(n) = floor((2 * minor * n + major) / (2 * major))
  *
- * minor steps. With that closed form the line is clipped to the frame buffer
- * analytically: only the visible part is walked, without per-pixel bounds checks,
- * and the pixels are exactly the same as those of the unclipped loop. */
+ * шагов по второстепенной оси. По этой формуле линия отсекается по буферу кадра
+ * аналитически: проходится только видимая часть, без проверки границ для каждой
+ * точки, а точки получаются ровно те же, что и у цикла без отсечения. */
 static void _labLine(int x1, int y1, int x2, int y2)
 {
   int dx = x2 > x1 ? x2 - x1 : x1 - x2;
@@ -234,8 +236,8 @@ static void _labLine(int x1, int y1, int x2, int y2)
   int sy = y1 < y2 ? 1 : -1;
   int width = s_lab.width;
   int height = s_lab.height;
-  int major, minor;            /* lengths along the major and minor axes */
-  int a1, b1, sa, sb, la, lb;  /* start, step and frame size along major (a) and minor (b) axes */
+  int major, minor;            /* длины по главной и второстепенной осям */
+  int a1, b1, sa, sb, la, lb;  /* начало, шаг и размер буфера по главной (a) и второстепенной (b) осям */
   int count, g, minorStep, majorStride, minorStride;
   long long n0, n1, lo, hi, m0;
   labpixel_t* p;
@@ -258,7 +260,7 @@ static void _labLine(int x1, int y1, int x2, int y2)
     minorStride = sx;
   }
 
-  /* Pixel n (0 <= n < major) is at major coordinate a1 + sa * n ... */
+  /* Точка n (0 <= n < major) имеет координату по главной оси a1 + sa * n ... */
   n0 = 0;
   n1 = major - 1;
   lo = sa > 0 ? -(long long)a1 : (long long)a1 - (la - 1);
@@ -266,7 +268,7 @@ static void _labLine(int x1, int y1, int x2, int y2)
   if (lo > n0) n0 = lo;
   if (hi < n1) n1 = hi;
 
-  /* ... and at minor coordinate b1 + sb * m(n), m(n) is non-decreasing. Keep
+  /* ... и по второстепенной оси b1 + sb * m(n), где m(n) не убывает. Оставляем
    * lo <= m(n) <= hi:  m(n) >= lo  <=>  n >= ceil(major * (2 lo - 1) / (2 minor)),
    *                    m(n) <= hi  <=>  n <= ceil(major * (2 hi + 1) / (2 minor)) - 1. */
   lo = sb > 0 ? -(long long)b1 : (long long)b1 - (lb - 1);
@@ -279,9 +281,9 @@ static void _labLine(int x1, int y1, int x2, int y2)
   if (n0 > n1)
     return;
 
-  /* Start at pixel n0. g >= 0 decides a minor step after the current pixel; it
-   * is 2 * minor * (n + 1) - major * (2 * m + 1), the same test as e2 <= dx (or
-   * e2 >= dy for steep lines) of the classic loop. */
+  /* Начинаем с точки n0. Условие g >= 0 означает шаг по второстепенной оси после
+   * текущей точки; g = 2 * minor * (n + 1) - major * (2 * m + 1) — та же проверка,
+   * что e2 <= dx (или e2 >= dy для крутых линий) в классическом цикле. */
   m0 = _labFloorDiv(2 * (long long)minor * n0 + major, 2 * (long long)major);
   if (dx >= dy)
     p = s_lab.pixels + (y1 + sy * (int)m0) * width + (x1 + sx * (int)n0);
@@ -307,20 +309,20 @@ static void _labLine(int x1, int y1, int x2, int y2)
   }
 }
 
-/* Students often pass garbage (uninitialized variables, overflowed math). The
- * integer rasterizers are exact only for moderate values, so lines whose end
- * points are farther than LAB_COORD_LIMIT from the origin are first clipped (in
- * double precision) to the guard box [-LAB_COORD_LIMIT, LAB_COORD_LIMIT]^2, which
- * contains the whole frame buffer. Inside the limit the result is bit-exact.
- * Ellipses with a semi-axis above LAB_MAX_RADIUS are not drawn (their error terms
- * would overflow 64-bit arithmetic and the loop would run for billions of steps). */
+/* В функции рисования могут прийти огромные значения (например, после
+ * переполнения в вычислениях). Целочисленные алгоритмы точны только для умеренных
+ * чисел, поэтому линии с концами дальше LAB_COORD_LIMIT от начала координат сначала
+ * отсекаются (в double) по защитному квадрату [-LAB_COORD_LIMIT, LAB_COORD_LIMIT]^2,
+ * который целиком содержит буфер кадра. В пределах лимита результат точный.
+ * Эллипсы с полуосью больше LAB_MAX_RADIUS не рисуются (их промежуточные величины
+ * переполнили бы 64-битную арифметику, а цикл шёл бы миллиарды шагов). */
 #define LAB_COORD_LIMIT  (1 << 24)
 #define LAB_MAX_RADIUS   (1 << 20)
-#define LAB_MAX_SIZE     16384 /* max frame buffer width/height */
-#define LAB_MAX_WINDOW   32767 /* max window width/height in pixels */
+#define LAB_MAX_SIZE     16384 /* максимальная ширина/высота буфера кадра */
+#define LAB_MAX_WINDOW   32767 /* максимальная ширина/высота окна в точках */
 
-/* Liang-Barsky clipping of the segment to the guard box. Returns LAB_FALSE when
- * the segment lies completely outside (then it cannot touch the frame buffer). */
+/* Отсечение отрезка по защитному квадрату (алгоритм Лианга-Барски). Возвращает
+ * LAB_FALSE, если отрезок целиком снаружи (тогда он не задевает буфер кадра). */
 static labbool_t _labGuardClip(int* x1, int* y1, int* x2, int* y2)
 {
   const double lim = (double)LAB_COORD_LIMIT;
@@ -356,7 +358,7 @@ static labbool_t _labGuardClip(int* x1, int* y1, int* x2, int* y2)
       }
     }
   }
-  /* axis-parallel segments stay exactly axis-parallel (dx or dy is 0) */
+  /* отрезки, параллельные осям, такими и остаются (dx или dy равен 0) */
   *x1 = (int)floor(px + t0 * dx + 0.5);
   *y1 = (int)floor(py + t0 * dy + 0.5);
   *x2 = (int)floor(px + t1 * dx + 0.5);
@@ -369,7 +371,7 @@ static LAB_INLINE labbool_t _labOutsideLimit(int v)
   return (v > LAB_COORD_LIMIT || v < -LAB_COORD_LIMIT) ? LAB_TRUE : LAB_FALSE;
 }
 
-/* Ellipse outline with center (xm, ym) and semi-axes a, b (A. Zingl's algorithm). */
+/* Контур эллипса с центром (xm, ym) и полуосями a, b (алгоритм А. Цингла). */
 static void _labEllipse(int xm, int ym, int ia, int ib)
 {
   int x, y, a, b;
@@ -377,7 +379,7 @@ static void _labEllipse(int xm, int ym, int ia, int ib)
   long long left, right, top, bottom;
   int inside;
 
-  /* |INT_MIN| does not fit into int: compare in long long first */
+  /* |INT_MIN| не помещается в int: сначала сравниваем в long long */
   a2 = ia < 0 ? -(long long)ia : (long long)ia;
   b2 = ib < 0 ? -(long long)ib : (long long)ib;
   if (a2 > LAB_MAX_RADIUS || b2 > LAB_MAX_RADIUS)
@@ -385,13 +387,13 @@ static void _labEllipse(int xm, int ym, int ia, int ib)
   a = (int)a2;
   b = (int)b2;
 
-  /* All pixels lie in [xm - a, xm + a] x [ym - b, ym + b]. */
+  /* Все точки лежат в [xm - a, xm + a] x [ym - b, ym + b]. */
   left = (long long)xm - a;
   right = (long long)xm + a;
   top = (long long)ym - b;
   bottom = (long long)ym + b;
   if (right < 0 || bottom < 0 || left >= s_lab.width || top >= s_lab.height)
-    return; /* completely outside */
+    return; /* целиком снаружи */
   inside = left >= 0 && top >= 0 && right < s_lab.width && bottom < s_lab.height;
 
   x = -a;
@@ -402,7 +404,7 @@ static void _labEllipse(int xm, int ym, int ia, int ib)
 
   if (inside)
   {
-    /* Completely visible: write through row pointers without bounds checks. */
+    /* Целиком виден: пишем через указатели на строки без проверки границ. */
     int w = s_lab.width;
     labpixel_t color = s_lab.penPixel;
     labpixel_t* center = s_lab.pixels + ym * w + xm;
@@ -429,7 +431,7 @@ static void _labEllipse(int xm, int ym, int ia, int ib)
       }
     } while (x <= 0);
 
-    while (y++ < b) /* finish the tips of very flat ellipses */
+    while (y++ < b) /* дорисовать концы очень сплюснутых эллипсов */
     {
       center[y * w] = color;
       center[-y * w] = color;
@@ -456,7 +458,7 @@ static void _labEllipse(int xm, int ym, int ia, int ib)
     }
   } while (x <= 0);
 
-  while (y++ < b) /* finish the tips of very flat ellipses */
+  while (y++ < b) /* дорисовать концы очень сплюснутых эллипсов */
   {
     _labPutPixel(xm, ym + y);
     _labPutPixel(xm, ym - y);
@@ -464,7 +466,7 @@ static void _labEllipse(int xm, int ym, int ia, int ib)
 }
 
 /* ////////////////////////////////////////////////////////////////////////////////////////////////
- *   Public API: lifecycle
+ *   Публичный API: жизненный цикл
  * //////////////////////////////////////////////////////////////////////////////////////////////// */
 
 labbool_t LabInit(void)
@@ -491,7 +493,7 @@ labbool_t LabInitWith(labparams_t const* params)
   LABASSERT(params->scale > 0);
   if (!params || params->width == 0 || params->height == 0 || params->scale == 0)
     return LAB_FALSE;
-  /* keeps all index arithmetic in int and the window within OS limits */
+  /* чтобы вся арифметика индексов помещалась в int, а окно — в лимиты ОС */
   LABASSERT(params->width <= LAB_MAX_SIZE && params->height <= LAB_MAX_SIZE);
   LABASSERT(params->width * params->scale <= LAB_MAX_WINDOW && params->height * params->scale <= LAB_MAX_WINDOW);
   if (params->width > LAB_MAX_SIZE || params->height > LAB_MAX_SIZE || params->scale > LAB_MAX_WINDOW ||
@@ -504,7 +506,7 @@ labbool_t LabInitWith(labparams_t const* params)
   s_lab.scale = (int)params->scale;
 
   count = (size_t)s_lab.width * (size_t)s_lab.height;
-  s_lab.pixels = (labpixel_t*)calloc(count, sizeof(labpixel_t)); /* black */
+  s_lab.pixels = (labpixel_t*)calloc(count, sizeof(labpixel_t)); /* чёрный */
   if (!s_lab.pixels)
     return LAB_FALSE;
 
@@ -550,7 +552,7 @@ void LabDelay(int time)
 }
 
 /* ////////////////////////////////////////////////////////////////////////////////////////////////
- *   Public API: graphics
+ *   Публичный API: графика
  * //////////////////////////////////////////////////////////////////////////////////////////////// */
 
 int LabGetWidth(void)
@@ -646,10 +648,10 @@ void LabDrawPoint(int x, int y)
   _labPutPixel(x, y);
 }
 
-/* Like GDI Rectangle(): the outline covers [left, right) x [top, bottom). */
+/* Как GDI Rectangle(): контур занимает [left, right) x [top, bottom). */
 static LAB_INLINE int _labClampEdge(long long v, int size)
 {
-  /* an edge outside the frame buffer stays outside: -1 and size are invisible */
+  /* край за пределами буфера остаётся за пределами: -1 и size не видны */
   return v < -1 ? -1 : v > size ? size : (int)v;
 }
 
@@ -661,8 +663,8 @@ void LabDrawRectangle(int x1, int y1, int x2, int y2)
   if (x1 == x2 || y1 == y2)
     return;
 
-  /* last covered pixel is (max - 1); computed in long long and clamped so that
-   * extreme coordinates cannot overflow int */
+  /* последняя закрашиваемая точка — (max - 1); считаем в long long и ограничиваем,
+   * чтобы экстремальные координаты не переполнили int */
   left   = _labClampEdge(x1 < x2 ? x1 : x2, s_lab.width);
   right  = _labClampEdge((long long)(x1 < x2 ? x2 : x1) - 1, s_lab.width);
   top    = _labClampEdge(y1 < y2 ? y1 : y2, s_lab.height);
@@ -699,7 +701,7 @@ void LabDrawFlush(void)
 }
 
 /* ////////////////////////////////////////////////////////////////////////////////////////////////
- *   Public API: input
+ *   Публичный API: ввод
  * //////////////////////////////////////////////////////////////////////////////////////////////// */
 
 labkey_t LabInputKey(void)
@@ -726,7 +728,7 @@ labbool_t LabInputKeyReady(void)
 
 
 /* ================================================================================================
- *   Platform layer: Win32
+ *   Платформенный слой: Win32
  * ================================================================================================ */
 
 #if LAB_PLATFORM_WIN32
@@ -774,10 +776,10 @@ static LRESULT CALLBACK _labWinProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
   switch (msg)
   {
   case WM_CLOSE:
-    return 0; /* the window is closed only by LabTerm() */
+    return 0; /* окно закрывается только через LabTerm() */
 
   case WM_ERASEBKGND:
-    return 1; /* the whole client area is painted in WM_PAINT */
+    return 1; /* вся клиентская область рисуется в WM_PAINT */
 
   case WM_PAINT:
     {
@@ -815,7 +817,7 @@ static LRESULT CALLBACK _labWinProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
       case VK_DOWN:  code = LABKEY_DOWN;      break;
       case VK_PRIOR: code = LABKEY_PAGE_UP;   break;
       case VK_NEXT:  code = LABKEY_PAGE_DOWN; break;
-      default:       return 0; /* character keys arrive as WM_CHAR */
+      default:       return 0; /* символьные клавиши приходят как WM_CHAR */
       }
       _labWinPushRepeated(code, lParam);
     }
@@ -835,14 +837,14 @@ static labbool_t _labPlatformInit(void)
 
   s_win.bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
   s_win.bmi.bmiHeader.biWidth = s_lab.width;
-  s_win.bmi.bmiHeader.biHeight = -s_lab.height; /* top-down rows */
+  s_win.bmi.bmiHeader.biHeight = -s_lab.height; /* строки сверху вниз */
   s_win.bmi.bmiHeader.biPlanes = 1;
-  s_win.bmi.bmiHeader.biBitCount = 32;           /* BGRX == 0x00RRGGBB little-endian */
+  s_win.bmi.bmiHeader.biBitCount = 32;           /* BGRX == 0x00RRGGBB в little-endian */
   s_win.bmi.bmiHeader.biCompression = BI_RGB;
 
   memset(&wcex, 0, sizeof(wcex));
   wcex.cbSize = sizeof(WNDCLASSEX);
-  wcex.style = CS_NOCLOSE; /* disable [X] */
+  wcex.style = CS_NOCLOSE; /* отключить кнопку [X] */
   wcex.lpfnWndProc = _labWinProc;
   wcex.hInstance = hInstance;
   wcex.hIcon = LoadIcon(NULL, IDI_APPLICATION);
@@ -928,8 +930,8 @@ static void _labPlatformBeep(void)
 
 
 /* ================================================================================================
- *   Platform layer: macOS (Cocoa via the Objective-C runtime, plain C)
- *   Link with: -framework Cocoa
+ *   Платформенный слой: macOS (Cocoa через Objective-C runtime, на чистом C)
+ *   Линковать с: -framework Cocoa
  * ================================================================================================ */
 
 #if LAB_PLATFORM_COCOA
@@ -941,7 +943,7 @@ static void _labPlatformBeep(void)
 #include <pthread.h>
 #include <time.h>
 
-/* AppKit constants (stable ABI values). */
+/* Константы AppKit (значения стабильны в ABI). */
 #define LAB_NSWindowStyleMaskTitled              ((unsigned long)1 << 0)
 #define LAB_NSWindowStyleMaskMiniaturizable      ((unsigned long)1 << 2)
 #define LAB_NSBackingStoreBuffered               2UL
@@ -949,7 +951,7 @@ static void _labPlatformBeep(void)
 #define LAB_NSEventMaskAny                       (~(unsigned long long)0)
 #define LAB_NSEventModifierFlagCommand           ((unsigned long)1 << 20)
 
-/* Typed objc_msgSend wrappers: casting to the exact prototype is mandatory on arm64. */
+/* Типизированные обёртки над objc_msgSend: на arm64 приведение к точному прототипу обязательно. */
 #define LAB_SEL(name) sel_registerName(name)
 #define LAB_CLS(name) ((id)objc_getClass(name))
 #define LAB_MSG0(R, obj, sel) \
@@ -968,16 +970,16 @@ static struct
   CGColorSpaceRef colorSpace;
 } s_mac;
 
-/* -------- LabView: NSView subclass that shows the frame buffer and receives keys -------- */
+/* -------- LabView: наследник NSView, показывает буфер кадра и принимает клавиши -------- */
 
-/* The view is layer-backed and hands every frame to Core Animation as the
- * layer contents (an immutable copy of the frame buffer). This avoids drawing
- * into a CABackingStore, which has to wait for the window server to release
- * its buffers and limited LabDrawFlush() to a few hundred calls per second.
+/* View работает через слой Core Animation и передаёт каждый кадр как содержимое
+ * слоя (неизменяемую копию буфера кадра). Так не нужно рисовать в CABackingStore,
+ * который ждёт, пока оконный сервер освободит буферы, и ограничивал LabDrawFlush()
+ * несколькими сотнями вызовов в секунду.
  *
- * The image is tagged with the color space of the window, so the window server
- * shows the pixel values as they are, without color matching on every frame.
- * This is also what GDI does on Windows (no color management). */
+ * Картинка помечается цветовым пространством окна, поэтому оконный сервер
+ * показывает значения точек как есть, без пересчёта цвета на каждом кадре.
+ * Так же поступает GDI на Windows (без управления цветом). */
 static void _labViewUpdateLayer(id self, SEL cmd)
 {
   id layer;
@@ -1035,9 +1037,9 @@ static void _labViewKeyDown(id self, SEL cmd, id event)
   keyCode = LAB_MSG0(unsigned short, event, "keyCode");
   switch (keyCode)
   {
-  case 36: case 76: code = LABKEY_ENTER;     break; /* Return, keypad Enter */
+  case 36: case 76: code = LABKEY_ENTER;     break; /* Return и Enter на цифровой клавиатуре */
   case 53:          code = LABKEY_ESC;       break;
-  case 51:          code = LABKEY_BACK;      break; /* Delete (backspace) */
+  case 51:          code = LABKEY_BACK;      break; /* Delete (Backspace) */
   case 48:          code = LABKEY_TAB;       break;
   case 123:         code = LABKEY_LEFT;      break;
   case 124:         code = LABKEY_RIGHT;     break;
@@ -1050,7 +1052,7 @@ static void _labViewKeyDown(id self, SEL cmd, id event)
     if (chars && LAB_MSG0(unsigned long, chars, "length") > 0)
     {
       unsigned short ch = LAB_MSG1(unsigned short, chars, "characterAtIndex:", unsigned long, 0UL);
-      if (ch < 0xF700 || ch > 0xF8FF) /* skip other function keys, as Windows does */
+      if (ch < 0xF700 || ch > 0xF8FF) /* пропускаем прочие функциональные клавиши, как и Windows */
         code = ch;
     }
     break;
@@ -1082,7 +1084,7 @@ static Class _labViewClass(void)
   return cls;
 }
 
-/* -------- helpers -------- */
+/* -------- вспомогательные функции -------- */
 
 static id _labMacPoolPush(void)
 {
@@ -1099,7 +1101,7 @@ static id _labMacString(const char* s)
   return LAB_MSG1(id, LAB_CLS("NSString"), "stringWithUTF8String:", const char*, s);
 }
 
-/* -------- platform interface -------- */
+/* -------- интерфейс платформенного слоя -------- */
 
 static labbool_t _labPlatformInit(void)
 {
@@ -1109,8 +1111,8 @@ static labbool_t _labPlatformInit(void)
 
   memset(&s_mac, 0, sizeof(s_mac));
 
-  /* AppKit may be used only from the main thread; calling it from another one
-   * crashes the program, so refuse to initialize instead. */
+  /* AppKit можно использовать только из главного потока; вызов из другого потока
+   * роняет программу, поэтому вместо этого отказываемся инициализироваться. */
   LABASSERT("LabInit() must be called from the main thread on macOS" && pthread_main_np());
   if (!pthread_main_np())
     return LAB_FALSE;
@@ -1149,7 +1151,7 @@ static labbool_t _labPlatformInit(void)
   LAB_MSG1(void, s_mac.window, "setTitle:", id, _labMacString("Lab Graphics"));
   LAB_MSG1(void, s_mac.view, "setWantsLayer:", BOOL, YES);
   LAB_MSG1(void, LAB_MSG0(id, s_mac.view, "layer"), "setMagnificationFilter:", id,
-    _labMacString("nearest")); /* kCAFilterNearest: keep pixels sharp when scale > 1 */
+    _labMacString("nearest")); /* kCAFilterNearest: точки остаются чёткими при scale > 1 */
   LAB_MSG1(void, s_mac.window, "setContentView:", id, s_mac.view);
   LAB_MSG0(void, s_mac.window, "center");
   LAB_MSG1(void, s_mac.window, "makeKeyAndOrderFront:", id, (id)NULL);
@@ -1221,7 +1223,7 @@ static void _labPlatformPumpEvents(int timeoutMs)
     if (!event)
       break;
     LAB_MSG1(void, s_mac.app, "sendEvent:", id, event);
-    until = LAB_MSG0(id, LAB_CLS("NSDate"), "distantPast"); /* drain the rest without waiting */
+    until = LAB_MSG0(id, LAB_CLS("NSDate"), "distantPast"); /* остальные события забираем без ожидания */
   }
   LAB_MSG0(void, s_mac.app, "updateWindows");
   _labMacPoolPop(pool);
@@ -1241,4 +1243,4 @@ static void _labPlatformBeep(void)
 
 #endif /* LAB_PLATFORM_COCOA */
 
-/* End of file */
+/* Конец файла */

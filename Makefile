@@ -1,11 +1,11 @@
-# LabEngine build for macOS (clang) and Windows/MinGW (gcc).
-# Visual Studio users can keep using labengine-vs*.sln.
+# Сборка LabEngine для macOS (clang) и Windows/MinGW (gcc).
+# В Visual Studio можно по-прежнему пользоваться labengine-vs*.sln.
 #
-#   make            - release library + test program in bin/
-#   make DEBUG=1    - debug build (assertions on), library named liblabengine-dbg.a
-#   make run        - build and run the test program
-#   make bench      - build and run the benchmark (opens a window, exits by itself)
-#   make clean
+#   make            - релизная библиотека и тестовая программа в bin/
+#   make DEBUG=1    - отладочная сборка (с assert), библиотека liblabengine-dbg.a
+#   make run        - собрать и запустить тестовую программу
+#   make bench      - собрать и запустить замер скорости (окно закроется само)
+#   make clean      - удалить результаты сборки
 
 CC      ?= cc
 AR      ?= ar

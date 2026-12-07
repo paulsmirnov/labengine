@@ -1,11 +1,12 @@
-/*
- * LabEngine benchmark. Opens the real window, times typical student workloads
- * and exits by itself (no key press needed).
+﻿/*
+ * Замер производительности LabEngine. Открывает настоящее окно, измеряет время
+ * типичных для студенческих программ задач и завершается сам (нажимать клавиши
+ * не нужно).
  *
- * The picture on screen is kept calm on purpose: every flushed frame of a
- * workload looks the same (or changes slowly), so the run never flashes or
- * strobes. Timings are not affected, because LabDrawFlush() always uploads the
- * whole frame buffer regardless of its content.
+ * Картинка на экране намеренно спокойная: все выводимые кадры одной задачи
+ * одинаковые (или меняются медленно), поэтому экран не мигает. На замеры это не
+ * влияет: LabDrawFlush() всегда выводит весь буфер кадра, независимо от его
+ * содержимого.
  *
  *   make bench
  */
@@ -33,9 +34,9 @@ static double NowMs(void)
 }
 #endif
 
-/* Deterministic generator so that every build draws the same things. */
+/* Детерминированный генератор, чтобы любая сборка рисовала одно и то же. */
 static unsigned long s_seed = 12345UL;
-static int Rand(int lo, int hi) /* [lo, hi] */
+static int Rand(int lo, int hi) /* [lo, hi] включительно */
 {
   s_seed = (s_seed * 1103515245UL + 12345UL) & 0x7FFFFFFFUL;
   return lo + (int)((s_seed >> 8) % (unsigned long)(hi - lo + 1));
@@ -56,9 +57,9 @@ int main(void)
     return 1;
   w = LabGetWidth();
   h = LabGetHeight();
-  LabDelay(300); /* let the window appear */
+  LabDelay(300); /* дать окну появиться */
 
-  /* (a) per-pixel fill with LabSetColorRGB + LabDrawPoint, then flush */
+  /* (a) заливка по точкам через LabSetColorRGB + LabDrawPoint, затем вывод */
   frames = 20;
   t0 = NowMs();
   for (frame = 0; frame < frames; frame++)
@@ -66,7 +67,7 @@ int main(void)
     for (y = 0; y < h; y++)
       for (x = 0; x < w; x++)
       {
-        LabSetColorRGB(x / 4, y / 3, 96); /* same calm gradient every frame */
+        LabSetColorRGB(x / 4, y / 3, 96); /* в каждом кадре один и тот же спокойный градиент */
         LabDrawPoint(x, y);
       }
     LabDrawFlush();
@@ -74,23 +75,23 @@ int main(void)
   t = NowMs() - t0;
   Report("(a) per-pixel fill + flush", t, frames, "frame");
 
-  /* (a2) the same without flush: pure point plotting */
+  /* (a2) то же без вывода: только рисование точек */
   t0 = NowMs();
   for (frame = 0; frame < frames; frame++)
     for (y = 0; y < h; y++)
       for (x = 0; x < w; x++)
       {
-        LabSetColorRGB(x / 4, y / 3, 96 + (frame & 1)); /* not flushed */
+        LabSetColorRGB(x / 4, y / 3, 96 + (frame & 1)); /* на экран не выводится */
         LabDrawPoint(x, y);
       }
   t = NowMs() - t0;
   Report("(a2) per-pixel fill, no flush", t, frames, "frame");
   LabDrawFlush();
 
-  /* (b)..(f) draw into the frame buffer only: nothing is flushed, the screen
-   * keeps showing the gradient from (a) */
+  /* (b)..(f) рисуют только в буфер кадра: на экран ничего не выводится, там
+   * остаётся градиент из (a) */
 
-  /* (b) random lines, many partially or fully off-screen */
+  /* (b) случайные линии, многие частично или целиком за окном */
   LabClear();
   t0 = NowMs();
   for (i = 0; i < 200000; i++)
@@ -101,7 +102,7 @@ int main(void)
   t = NowMs() - t0;
   Report("(b) 200k lines in [-w,2w]x[-h,2h]", t, 200000, "line");
   
-  /* (b2) short on-screen lines */
+  /* (b2) короткие линии внутри окна */
   LabClear();
   t0 = NowMs();
   for (i = 0; i < 1000000; i++)
@@ -113,7 +114,7 @@ int main(void)
   t = NowMs() - t0;
   Report("(b2) 1M short lines (len<=20)", t, 1000000, "line");
   
-  /* (b3) lines far away (huge coordinates) */
+  /* (b3) линии далеко за окном (огромные координаты) */
   LabClear();
   t0 = NowMs();
   for (i = 0; i < 200; i++)
@@ -121,7 +122,7 @@ int main(void)
   t = NowMs() - t0;
   Report("(b3) 200 lines in [-1e5,1e5]^2", t, 200, "line");
   
-  /* (c) circles and ellipses, some crossing the border */
+  /* (c) окружности и эллипсы, часть пересекает край окна */
   LabClear();
   t0 = NowMs();
   for (i = 0; i < 50000; i++)
@@ -135,7 +136,7 @@ int main(void)
   t = NowMs() - t0;
   Report("(c) 50k circles/ellipses r<=200", t, 50000, "shape");
   
-  /* (c2) small circles fully inside */
+  /* (c2) маленькие окружности целиком внутри окна */
   LabClear();
   t0 = NowMs();
   for (i = 0; i < 200000; i++)
@@ -143,7 +144,7 @@ int main(void)
   t = NowMs() - t0;
   Report("(c2) 200k small circles inside", t, 200000, "shape");
   
-  /* (e) rectangles */
+  /* (e) прямоугольники */
   LabClear();
   t0 = NowMs();
   for (i = 0; i < 200000; i++)
@@ -154,14 +155,14 @@ int main(void)
   t = NowMs() - t0;
   Report("(e) 200k rectangles", t, 200000, "rect");
   
-  /* (f) clear only */
+  /* (f) только очистка */
   t0 = NowMs();
   for (i = 0; i < 1000; i++)
     LabClearWith((labcolor_t)(1 + i % (LABCOLOR_COUNT - 1)));
   t = NowMs() - t0;
   Report("(f) 1000 x LabClearWith(non-black)", t, 1000, "clear");
 
-  /* (g) clear + flush of the whole screen; one steady color, no strobing */
+  /* (g) очистка и вывод всего экрана; один постоянный цвет, без мигания */
   frames = 200;
   t0 = NowMs();
   for (i = 0; i < frames; i++)
@@ -172,12 +173,12 @@ int main(void)
   t = NowMs() - t0;
   Report("(g) clear + flush", t, frames, "frame");
 
-  /* (d) animation loop: clear, a few lines, flush, poll keyboard */
+  /* (d) цикл анимации: очистка, несколько линий, вывод, опрос клавиатуры */
   frames = 0;
   t0 = NowMs();
   while (NowMs() - t0 < 2000.0 && !LabInputKeyReady())
   {
-    int cx = w / 2 - 100 + (int)((NowMs() - t0) / 10.0); /* 100 px/s, smooth */
+    int cx = w / 2 - 100 + (int)((NowMs() - t0) / 10.0); /* 100 точек/с, плавно */
     LabClear();
     LabSetColor(LABCOLOR_GREEN);
     LabDrawLine(cx - 100, h / 2 - 100, cx + 100, h / 2 - 100);
@@ -190,13 +191,13 @@ int main(void)
   t = NowMs() - t0;
   printf("%-44s %9.1f fps (%d frames)\n", "(d) clear+4 lines+flush+KeyReady loop", frames * 1000.0 / t, frames);
 
-  /* (d2) small sprite moving on a static background: only a tiny part changes */
+  /* (d2) маленький спрайт движется по неподвижному фону: меняется крошечная часть */
   LabClear();
   frames = 0;
   t0 = NowMs();
   while (NowMs() - t0 < 2000.0 && !LabInputKeyReady())
   {
-    int cx = 50 + (int)((NowMs() - t0) / 10.0); /* 100 px/s, smooth */
+    int cx = 50 + (int)((NowMs() - t0) / 10.0); /* 100 точек/с, плавно */
     LabSetColor(LABCOLOR_BLACK);
     LabDrawRectangle(cx - 11, h / 2 - 10, cx + 9, h / 2 + 10);
     LabSetColor(LABCOLOR_YELLOW);
@@ -207,7 +208,7 @@ int main(void)
   t = NowMs() - t0;
   printf("%-44s %9.1f fps (%d frames)\n", "(d2) small moving sprite+flush+KeyReady", frames * 1000.0 / t, frames);
 
-  /* (h) LabInputKeyReady polling cost alone */
+  /* (h) стоимость одного опроса LabInputKeyReady */
   t0 = NowMs();
   for (i = 0; i < 100000; i++)
     LabInputKeyReady();
