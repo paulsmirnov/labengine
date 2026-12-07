@@ -731,7 +731,7 @@ labbool_t LabInputKeyReady(void)
  *   Платформенный слой: Win32
  * ================================================================================================ */
 
-#if LAB_PLATFORM_WIN32
+#ifdef LAB_PLATFORM_WIN32
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -777,6 +777,15 @@ static LRESULT CALLBACK _labWinProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
   {
   case WM_CLOSE:
     return 0; /* окно закрывается только через LabTerm() */
+
+  case WM_SYSCOMMAND:
+    /* Alt, F10 и Alt+Пробел включают режим системного меню окна: дальше клавиши
+     * уходят в меню, а программа стоит в модальном цикле, пока не нажать Esc.
+     * Лабораторному окну меню не нужно, поэтому этот режим отключаем. Остальные
+     * системные команды (перемещение, сворачивание) обрабатываются как обычно. */
+    if ((wParam & 0xFFF0) == SC_KEYMENU)
+      return 0;
+    break;
 
   case WM_ERASEBKGND:
     return 1; /* вся клиентская область рисуется в WM_PAINT */
@@ -934,7 +943,7 @@ static void _labPlatformBeep(void)
  *   Линковать с: -framework Cocoa
  * ================================================================================================ */
 
-#if LAB_PLATFORM_COCOA
+#ifdef LAB_PLATFORM_COCOA
 
 #include <objc/runtime.h>
 #include <objc/message.h>
